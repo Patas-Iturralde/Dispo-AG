@@ -3865,6 +3865,97 @@ Tallos 25 Eb: lathyrus y claveles
           return m ? parseInt(m[0], 10) : 0;
         }
 
+        function isAmaranthusRow(row) {
+          var sp = normalizeSpecies(row && row.tipoFlor);
+          var variedad = normalizeVariedad(row && row.variedad);
+          return (
+            sp === "AMARANTHUS" ||
+            sp === "AMARANTO" ||
+            variedad.indexOf("AMARANTHUS") !== -1 ||
+            variedad.indexOf("AMARANTO") !== -1
+          );
+        }
+
+        function amaranthusPack(grado) {
+          var g = String(grado || "")
+            .trim()
+            .toUpperCase()
+            .replace(/\s+/g, "");
+          if (!g) return "";
+          if (g === "Q" || g === "QB" || /^QB/.test(g)) return "Q";
+          if (
+            g === "E" ||
+            g === "EB" ||
+            g === "H" ||
+            g === "HB" ||
+            /^EB/.test(g) ||
+            /^HB/.test(g)
+          ) {
+            return "E";
+          }
+          return g;
+        }
+
+        // 50 puede ir en E. 60–120 solo en Qb. Misma variedad + misma medida no se repite en otro empaque.
+        var AMARANTHUS_QB_LENGTHS = {
+          60: true,
+          70: true,
+          80: true,
+          90: true,
+          100: true,
+          110: true,
+          120: true,
+        };
+
+        function applyAmaranthusEmpaqueRules(rows) {
+          var groups = new Map();
+          rows.forEach(function (r, idx) {
+            if (!isAmaranthusRow(r)) return;
+            var key =
+              normalizeVariedad(r.variedad) +
+              "|" +
+              String(largoSortKey(r.largo));
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(idx);
+          });
+
+          var drop = {};
+          groups.forEach(function (idxs) {
+            var largo = largoSortKey(rows[idxs[0]].largo);
+            var qbOnly = !!AMARANTHUS_QB_LENGTHS[largo];
+            var keepPack = null;
+
+            if (qbOnly) {
+              keepPack = "Q";
+            } else if (largo === 50) {
+              var hasE50 = idxs.some(function (i) {
+                return amaranthusPack(rows[i].grado) === "E";
+              });
+              if (hasE50) keepPack = "E";
+            } else {
+              var packs = {};
+              idxs.forEach(function (i) {
+                var pack = amaranthusPack(rows[i].grado);
+                if (pack) packs[pack] = true;
+              });
+              var packNames = Object.keys(packs);
+              if (packNames.length > 1) {
+                keepPack = packs.Q ? "Q" : packNames[0];
+              }
+            }
+
+            if (!keepPack) return;
+            idxs.forEach(function (i) {
+              var pack = amaranthusPack(rows[i].grado);
+              if (pack && pack !== keepPack) drop[i] = true;
+            });
+          });
+
+          return rows.filter(function (_, i) {
+            return !drop[i];
+          });
+        }
+
         // Normaliza filas y construye salida agrupada por especie
         function processRows(allRows) {
           if (!allRows.length)
@@ -3993,6 +4084,8 @@ Tallos 25 Eb: lathyrus y claveles
               }
               return true;
             });
+
+          normRows = applyAmaranthusEmpaqueRules(normRows);
 
           var groupsMap = new Map();
           normRows.forEach(function (r) {
